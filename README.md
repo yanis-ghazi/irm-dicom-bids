@@ -16,6 +16,7 @@ Projet personnel sur la collection publique *Vestibular Schwannoma MC-RC* (Imagi
 - `01_pipeline.ipynb` : téléchargement IDC par lots, en-têtes (`headers.csv`), volumes 96³ à 1,5 mm isotrope dans une orientation commune, règles, LLM, CNN 3D, contrôle géométrique.
 - `02_geometry_neutralized.ipynb` : CNN refait sans accès à la forme du volume, vérification du plan d'acquisition.
 - `03_bids_export.ipynb` : conversion dcm2niix et organisation BIDS.
+- `04_harmonization_combat.ipynb` : harmonisation inter-constructeurs par ComBat sur des descripteurs d'intensité, effet constructeur contre signal T1/T2.
 
 Chaque étape est isolée (si le LLM échoue, le CNN tourne quand même), écrit ses sorties au fur et à mesure et journalise ses durées. Une variable `SMOKE` fait tourner tout le pipeline sur 12 séries avant le run complet.
 
@@ -66,6 +67,23 @@ Pour chaque série, on garde un bloc central de 72 × 72 mm sur 12 mm d'épaisse
 
 Sans accès à la forme du volume, le CNN reste au-dessus de la géométrie, nettement sur Siemens et en validation croisée : il lit bien le contraste. Sur GE et Philips, les deux sont proches du plafond et ne se départagent pas. Le plan d'acquisition seul est au niveau du hasard.
 
+## Harmonisation inter-constructeurs (ComBat)
+
+Sur les 457 séries dont le bloc central est entièrement couvert (Hitachi exclu, une seule série), 16 descripteurs d'intensité sont calculés dans le bloc : percentiles, moyenne, écart-type, asymétrie, aplatissement, entropie, gradient. Les intensités sont déjà ramenées au 99,5e percentile de chaque volume à la préparation. ComBat (neuroCombat) est appliqué avec le constructeur comme lot, puis on mesure l'effet constructeur restant et le signal T1/T2 conservé.
+
+| | Brut | ComBat sans étiquette | ComBat avec T1/T2 en covariable |
+|---|---|---|---|
+| Constructeur reconnu à partir des descripteurs, toutes séries (hasard 0,33) | 0,811 | 0,289 | 0,378 |
+| Constructeur reconnu, T2 seulement | 0,829 | 0,910 | 0,699 |
+| Effet constructeur moyen (η²) parmi les T2 | 0,198 | 0,054 | 0,014 |
+| Effet constructeur moyen (η²) parmi les T1 | 0,145 | 0,103 | 0,042 |
+| Effet T1/T2 moyen (η²) à constructeur fixé | 0,352 | 0,352 | 0,339 |
+| T1/T2 par régression logistique, Siemens jamais vu | 0,969 | 0,961 | 0,983 |
+
+Exactitudes équilibrées, constructeur reconnu par régression logistique en validation croisée groupée par patient. Pour T1/T2, la validation croisée par patient donne 0,990 / 0,990 / 0,985, GE jamais vu 1,000 / 1,000 / 0,979, Philips jamais vu 0,995 / 0,990 / 0,995.
+
+ComBat sans étiquette ramène le constructeur au niveau du hasard sur l'ensemble des séries, mais ce résultat est trompeur. La proportion de T1 varie beaucoup d'un constructeur à l'autre (6 % chez Philips, 34 % chez GE) et ComBat aligne la moyenne de chaque constructeur sans savoir quelles séries sont des T1 : une partie de l'écart de composition devient un décalage propre au constructeur. Parmi les seules T2, le constructeur devient plus facile à reconnaître (0,829 puis 0,910), alors que l'effet moyen par descripteur baisse. Donner T1/T2 en covariable réduit réellement l'effet constructeur à classe fixée (0,699, η² de 0,014), mais il faut alors connaître le contraste de chaque série, y compris pour un nouveau centre. Ici, les prédictions du pipeline (règle 2 puis CNN) correspondent à la vérité sur toutes les séries et peuvent servir de covariable pour harmoniser les données, mais pas pour évaluer la classification T1/T2 elle-même. Le signal T1/T2 reste intact dans les trois cas : c'est la mesure de l'effet constructeur qui dépend du réglage de ComBat.
+
 ## Export BIDS
 
 Le contraste vient de la règle 2 et, pour les 21 séries qu'elle ne résout pas, de la prédiction hors échantillon du CNN 3D (validation croisée par patient), qui les classe toutes correctement. La source est notée dans chaque fichier JSON (`ContrastLabelSource`). Les noms suivent `sub-<id>_ses-<nn>_acq-<plan>[_ce-gd][_run-<n>]_<T1w|T2w>.nii.gz` : `acq` donne le plan calculé avec ImageOrientationPatient, `ce-gd` marque les T1 injectés, les sessions sont numérotées par ordre de date d'examen. Le préfixe des curateurs est retiré du SeriesDescription des fichiers JSON.
@@ -78,8 +96,9 @@ Résultat : les 487 séries sont converties sans erreur (160 sujets, 427 session
 - 6 T1 chez Philips seulement : les scores Philips sont fragiles.
 - La règle 2 est optimiste, ses mots-clés ayant été choisis sur ces données.
 - Le test sans géométrie exclut 29 séries, dont 16 des 21 que la règle 2 ne résout pas.
+- ComBat est estimé sur toutes les séries à la fois, sur 16 descripteurs simples d'un bloc central : c'est une mesure de l'effet constructeur, pas une harmonisation des images elles-mêmes.
 - Une seule collection, centrée sur le conduit auditif interne : à confirmer sur des IRM cérébrales plus variées.
 
 ## Suite
 
-Tests pytest, image Docker, harmonisation inter-constructeurs (ComBat).
+Tests pytest, image Docker, validateur BIDS complet, ComBat sur des descripteurs radiomiques plus riches ou harmonisation au niveau des images.
