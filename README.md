@@ -17,6 +17,7 @@ Projet personnel sur la collection publique *Vestibular Schwannoma MC-RC* (Imagi
 - `02_geometry_neutralized.ipynb` : CNN refait sans accès à la forme du volume, vérification du plan d'acquisition.
 - `03_bids_export.ipynb` : conversion dcm2niix et organisation BIDS.
 - `04_harmonization_combat.ipynb` : harmonisation inter-constructeurs par ComBat sur des descripteurs d'intensité, effet constructeur contre signal T1/T2.
+- `05_bids_validation.ipynb` : validateur BIDS officiel (bids-validator 3.1.1) sur le dataset exporté.
 
 Chaque étape est isolée (si le LLM échoue, le CNN tourne quand même), écrit ses sorties au fur et à mesure et journalise ses durées. Une variable `SMOKE` fait tourner tout le pipeline sur 12 séries avant le run complet.
 
@@ -88,7 +89,7 @@ ComBat sans étiquette ramène le constructeur au niveau du hasard sur l'ensembl
 
 Le contraste vient de la règle 2 et, pour les 21 séries qu'elle ne résout pas, de la prédiction hors échantillon du CNN 3D (validation croisée par patient), qui les classe toutes correctement. La source est notée dans chaque fichier JSON (`ContrastLabelSource`). Les noms suivent `sub-<id>_ses-<nn>_acq-<plan>[_ce-gd][_run-<n>]_<T1w|T2w>.nii.gz` : `acq` donne le plan calculé avec ImageOrientationPatient, `ce-gd` marque les T1 injectés, les sessions sont numérotées par ordre de date d'examen. Le préfixe des curateurs est retiré du SeriesDescription des fichiers JSON.
 
-Résultat : les 487 séries sont converties sans erreur (160 sujets, 427 sessions, 978 fichiers, 6,4 Go). On obtient 363 T2w et 124 T1w, dont 120 en `ce-gd`. Le contraste exporté correspond à la vérité terrain pour les 487 séries. Les 978 chemins passent le validateur de noms de fichiers BIDS (`bids_validator`). Le validateur BIDS complet n'a pas encore été lancé.
+Résultat : les 487 séries sont converties sans erreur (160 sujets, 427 sessions, 978 fichiers, 6,4 Go). On obtient 363 T2w et 124 T1w, dont 120 en `ce-gd`. Le contraste exporté correspond à la vérité terrain pour les 487 séries. Le validateur BIDS officiel (bids-validator 3.1.1, schéma 2.0.1) ne relève aucune erreur. Il donne 5 644 avertissements : des clés recommandées mais facultatives absentes des JSON des 487 images (par exemple InstitutionName ou PulseSequenceType), et l'absence d'auteurs dans `dataset_description.json`.
 
 ## Limites
 
@@ -98,7 +99,8 @@ Résultat : les 487 séries sont converties sans erreur (160 sujets, 427 session
 - Le test sans géométrie exclut 29 séries, dont 16 des 21 que la règle 2 ne résout pas.
 - ComBat est estimé sur toutes les séries à la fois, sur 16 descripteurs simples d'un bloc central : c'est une mesure de l'effet constructeur, pas une harmonisation des images elles-mêmes.
 - Une seule collection, centrée sur le conduit auditif interne : à confirmer sur des IRM cérébrales plus variées.
+- Le dataset BIDS passe le validateur sans erreur, mais les clés recommandées absentes des JSON (5 644 avertissements) n'ont pas été complétées.
 
 ## Suite
 
-Tests pytest, image Docker, validateur BIDS complet, ComBat sur des descripteurs radiomiques plus riches ou harmonisation au niveau des images.
+Tests pytest, image Docker, ComBat sur des descripteurs radiomiques plus riches ou harmonisation au niveau des images.
